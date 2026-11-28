@@ -135,3 +135,23 @@ class RingkasanHarian(APIView):
         hasil["ispu"], hasil["kategori"] = hitung_ispu(hasil["pm25_rata"])
         hasil["tanggal"] = tanggal
         return Response(hasil)
+
+# AI SERVICE INTEGRATION
+import requests
+
+class ForecastView(APIView):
+    def get(self, request):
+        try:
+            r = requests.get(f"{settings.AI_SERVICE_URL}/forecast", timeout=20)
+            r.raise_for_status()
+        except requests.RequestException:
+            return Response({"detail": "AI service tidak tersedia"}, status=503)
+        return Response(r.json())
+
+# MEMASTIKAN API KEY UNTUK PENGUKURAN
+class HasDeviceKey(BasePermission):
+    def has_permission(self, request, view):
+        if request.method in SAFE_METHODS:
+            return True
+        kunci = settings.DEVICE_API_KEY
+        return bool(kunci) and request.headers.get("X-API-Key") == kunci
