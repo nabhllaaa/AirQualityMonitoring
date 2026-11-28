@@ -1,2 +1,8 @@
 ~$*.docx 
 ~$*.xlsx 
+# AI service
+ai_service/.env
+ai_service/venv/
+__pycache__/
+*.pyc
+secrets.h
