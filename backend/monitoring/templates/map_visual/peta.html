@@ -1,0 +1,683 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Spatial & LSTM Air Quality Monitor</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <style>
+    * { box-sizing: border-box; font-family: 'Plus Jakarta Sans', sans-serif; }
+    html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #dbeafe; color: #0f172a; }
+    #map { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: 1; }
+
+    /* Mode Terang: Nuansa biru-langit cerah */
+    .leaflet-tile-pane {
+      filter: hue-rotate(192deg) saturate(1.15) brightness(1.03) contrast(0.96);
+      transition: filter 0.35s ease;
+    }
+    /* Mode Gelap (Khusus Peta): Latar gelap & jalur jalan tetap BIRU */
+    body.map-dark .leaflet-tile-pane {
+      filter: invert(96%) hue-rotate(15deg) brightness(86%) contrast(106%) saturate(135%);
+    }
+
+    /* Efek Spotlight Focus & Blur di luar area tengah */
+    .spotlight-blur {
+      position: fixed; inset: 0; z-index: 450; pointer-events: none;
+      backdrop-filter: blur(7px) saturate(1.2);
+      -webkit-backdrop-filter: blur(7px) saturate(1.2);
+      background: radial-gradient(circle at 38% 50%, rgba(224, 242, 254, 0) 26%, rgba(186, 230, 253, 0.42) 72%, rgba(125, 211, 252, 0.65) 100%);
+      mask-image: radial-gradient(circle at 38% 50%, transparent 25%, black 58%);
+      -webkit-mask-image: radial-gradient(circle at 38% 50%, transparent 25%, black 58%);
+      transition: opacity 0.35s ease;
+    }
+    body.map-dark .spotlight-blur {
+      background: radial-gradient(circle at 38% 50%, rgba(15, 23, 42, 0) 26%, rgba(15, 23, 42, 0.45) 72%, rgba(9, 13, 22, 0.72) 100%);
+    }
+    .spotlight-blur.off { opacity: 0; }
+
+    /* Header Pill Kiri Atas (Logo SVG tanpa teks merek) */
+    .top-bar {
+      position: fixed; top: 18px; left: 18px; z-index: 1000;
+      display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+      background: rgba(255, 255, 255, 0.84);
+      backdrop-filter: blur(12px);
+      border: 1.5px solid rgba(255, 255, 255, 0.94);
+      padding: 8px 14px; border-radius: 999px;
+      box-shadow: 0 10px 28px rgba(14, 116, 144, 0.14);
+    }
+    .logo-badge {
+      display: flex; align-items: center; justify-content: center;
+      width: 32px; height: 32px; border-radius: 50%;
+      background: linear-gradient(135deg, #0ea5e9, #2563eb);
+      color: #ffffff; box-shadow: 0 4px 10px rgba(14, 165, 233, 0.3);
+      flex-shrink: 0;
+    }
+    .pill-ctrl {
+      background: rgba(240, 249, 255, 0.92); color: #0369a1;
+      border: 1px solid #bae6fd; border-radius: 999px;
+      padding: 5px 12px; font-size: 12px; font-weight: 600; cursor: pointer;
+      transition: all 0.2s ease;
+    }
+    .pill-ctrl:hover { background: #e0f2fe; transform: translateY(-1px); }
+
+    /* Panel Kanan bergaya Apple Weather Glass */
+    .weather-card {
+      position: fixed; top: 18px; right: 18px; z-index: 1000;
+      width: 375px; max-height: calc(100vh - 36px); overflow-y: auto;
+      background: linear-gradient(165deg, rgba(255, 255, 255, 0.86) 0%, rgba(240, 249, 255, 0.82) 100%);
+      backdrop-filter: blur(14px);
+      border: 1.5px solid rgba(255, 255, 255, 0.95);
+      border-radius: 26px; padding: 18px 20px;
+      box-shadow: 0 18px 40px rgba(2, 132, 199, 0.16);
+    }
+    .weather-card::-webkit-scrollbar { width: 4px; }
+    .weather-card::-webkit-scrollbar-thumb { background: #bae6fd; border-radius: 4px; }
+
+    .card-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+    .status-chip {
+      font-size: 11px; font-weight: 700; padding: 4px 11px; border-radius: 999px;
+      background: #e0f2fe; color: #0284c7; border: 1px solid #7dd3fc;
+    }
+
+    /* Segmented Tabs (Ringkasan | Riwayat) */
+    .seg-tabs {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 4px;
+      background: rgba(224, 242, 254, 0.65); border: 1px solid #bae6fd;
+      padding: 4px; border-radius: 999px; margin-bottom: 12px;
+    }
+    .seg-btn {
+      border: none; background: transparent; color: #0369a1;
+      padding: 6px 10px; border-radius: 999px; font-size: 12px; font-weight: 700;
+      cursor: pointer; transition: all 0.2s ease;
+    }
+    .seg-btn.active {
+      background: linear-gradient(135deg, #0ea5e9, #2563eb);
+      color: #ffffff; box-shadow: 0 4px 12px rgba(14, 165, 233, 0.28);
+    }
+
+    /* Hero Card Cuaca / Forecast */
+    .hero-weather {
+      background: linear-gradient(135deg, #0ea5e9 0%, #3b82f6 55%, #6366f1 100%);
+      color: #ffffff; border-radius: 20px; padding: 15px 16px;
+      box-shadow: 0 10px 24px rgba(14, 165, 233, 0.28);
+      position: relative; overflow: hidden;
+    }
+    .hero-weather::after {
+      content: ""; position: absolute; top: -30px; right: -30px;
+      width: 110px; height: 110px; border-radius: 50%;
+      background: radial-gradient(circle, rgba(255,255,255,0.35) 0%, transparent 70%);
+    }
+    .hero-top { display: flex; justify-content: space-between; align-items: flex-start; }
+    .hero-temp { font-size: 27px; font-weight: 700; line-height: 1.1; }
+    .hero-sub { font-size: 11px; opacity: 0.92; margin-top: 4px; }
+    .hero-badge {
+      background: rgba(255, 255, 255, 0.22); border: 1px solid rgba(255, 255, 255, 0.4);
+      padding: 4px 10px; border-radius: 999px; font-size: 11px; font-weight: 700;
+    }
+
+    .sec-title { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.6px; color: #0369a1; margin: 13px 0 6px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    .glass-box {
+      background: rgba(255, 255, 255, 0.78); border: 1px solid rgba(186, 230, 253, 0.9);
+      border-radius: 16px; padding: 9px 8px; text-align: center;
+      transition: transform 0.2s ease, box-shadow 0.2s ease;
+    }
+    .glass-box:hover { transform: translateY(-2px); box-shadow: 0 6px 14px rgba(14, 165, 233, 0.12); }
+    .box-lbl { font-size: 10px; color: #64748b; font-weight: 600; }
+    .box-val { font-size: 14px; font-weight: 700; color: #0f172a; margin-top: 2px; }
+
+    .chart-box {
+      background: rgba(255, 255, 255, 0.78); border: 1px solid rgba(186, 230, 253, 0.9);
+      border-radius: 16px; padding: 10px; height: 128px;
+    }
+
+    .detail-list {
+      background: rgba(255, 255, 255, 0.78); border: 1px solid rgba(186, 230, 253, 0.9);
+      border-radius: 16px; padding: 10px 12px;
+    }
+    .row { display: flex; justify-content: space-between; align-items: center; font-size: 12px; padding: 4px 0; color: #334155; }
+    .cat-pill { padding: 3px 9px; border-radius: 999px; font-size: 11px; font-weight: 700; white-space: nowrap; }
+
+    /* Bagian Tab Riwayat */
+    .search-input {
+      width: 100%; background: rgba(255, 255, 255, 0.88); border: 1px solid #bae6fd;
+      border-radius: 12px; padding: 8px 12px; font-size: 12px; color: #0f172a;
+      outline: none; margin-bottom: 8px;
+    }
+    .search-input:focus { border-color: #0284c7; }
+    .filter-chips { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 8px; }
+    .f-chip {
+      background: rgba(255, 255, 255, 0.85); border: 1px solid #bae6fd; color: #0369a1;
+      border-radius: 999px; padding: 3px 9px; font-size: 10.5px; font-weight: 600; cursor: pointer;
+    }
+    .f-chip.active { background: #0284c7; color: #ffffff; border-color: #0284c7; }
+
+    .table-wrap {
+      background: rgba(255, 255, 255, 0.85); border: 1px solid #bae6fd;
+      border-radius: 14px; max-height: 250px; overflow: auto;
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 11px; text-align: left; }
+    thead th {
+      position: sticky; top: 0; background: #e0f2fe; color: #0369a1;
+      padding: 7px 8px; font-weight: 700; border-bottom: 1px solid #bae6fd; z-index: 2;
+    }
+    tbody td { padding: 6px 8px; border-bottom: 1px solid #f1f5f9; color: #334155; }
+    tbody tr { cursor: pointer; transition: background 0.15s; }
+    tbody tr:hover { background: #e0f2fe; }
+    .table-foot {
+      display: flex; justify-content: space-between; align-items: center;
+      font-size: 11px; color: #64748b; margin-top: 8px;
+    }
+    .btn-mini {
+      background: #ffffff; border: 1px solid #bae6fd; color: #0369a1;
+      border-radius: 8px; padding: 4px 9px; font-size: 11px; font-weight: 600; cursor: pointer;
+    }
+    .btn-mini:hover { background: #e0f2fe; }
+
+    /* Kedua tombol bawah bergaya putih bersih & berubah biru interaktif saat diklik */
+    .btn-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
+    .btn-sky {
+      background: rgba(255, 255, 255, 0.90); color: #0369a1;
+      border: 1.5px solid #bae6fd; padding: 9px; border-radius: 14px;
+      font-size: 12px; font-weight: 600; cursor: pointer;
+      transition: all 0.18s ease;
+    }
+    .btn-sky:hover {
+      background: #f0f9ff; border-color: #7dd3fc; transform: translateY(-1px);
+    }
+    .btn-sky:active, .btn-sky.is-active {
+      background: linear-gradient(135deg, #0ea5e9, #2563eb) !important;
+      color: #ffffff !important; border-color: transparent !important;
+      box-shadow: 0 6px 16px rgba(37, 99, 235, 0.28) !important;
+      transform: scale(0.98);
+    }
+
+    /* Pin Radar Berdenyut */
+    .radar-pin {
+      width: 24px; height: 24px; border-radius: 50%; border: 3px solid #ffffff;
+      box-shadow: 0 0 0 0 rgba(14, 165, 233, 0.7);
+      animation: radar 2s infinite;
+    }
+    @keyframes radar {
+      0% { box-shadow: 0 0 0 0 rgba(14, 165, 233, 0.7); }
+      70% { box-shadow: 0 0 0 15px rgba(14, 165, 233, 0); }
+      100% { box-shadow: 0 0 0 0 rgba(14, 165, 233, 0); }
+    }
+
+    .leaflet-popup-content-wrapper {
+      background: rgba(255, 255, 255, 0.95) !important; color: #0f172a !important;
+      border: 1.5px solid #bae6fd; border-radius: 18px !important;
+      box-shadow: 0 12px 28px rgba(2, 132, 199, 0.18) !important;
+    }
+
+    @media (max-width: 640px) {
+      .top-bar { top: 10px; left: 10px; right: 10px; justify-content: space-between; }
+      .weather-card { top: auto; bottom: 10px; left: 10px; right: 10px; width: auto; max-height: 48vh; padding: 14px; }
+      .leaflet-bottom.leaflet-left { bottom: calc(48vh + 16px); }
+    }
+  </style>
+</head>
+<body>
+  <div id="map"></div>
+  <div id="blur-layer" class="spotlight-blur"></div>
+
+  <div class="top-bar">
+    <!-- Logo SVG Atmosfer & Gelombang Udara (tanpa teks merek) -->
+    <div class="logo-badge" title="Spatial Air Quality Monitor">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/>
+        <path d="M12 13v2"/>
+        <circle cx="12" cy="18" r="1"/>
+      </svg>
+    </div>
+
+    <select id="filter-sesi" class="pill-ctrl" onchange="terapkanSemuaFilter()">
+      <option value="ALL" selected>Semua Riwayat</option>
+      <option value="PAGI">🌅 Sesi Pagi (05–11)</option>
+      <option value="SORE">🌇 Sesi Sore/Malam (15–21)</option>
+    </select>
+    <button id="btn-blur" class="pill-ctrl" onclick="toggleBlur()">✨ Focus Blur: ON</button>
+    <button id="btn-theme" class="pill-ctrl" onclick="toggleMapTheme()">🌙 Map Gelap</button>
+  </div>
+
+  <div class="weather-card">
+    <div class="card-head">
+      <div>
+        <strong style="font-size:15px;color:#0c4a6e;">Bandar Lampung</strong>
+        <div id="sub-count" style="font-size:10.5px;color:#64748b;">Memuat rekaman...</div>
+      </div>
+      <span id="status-alat" class="status-chip">Mengecek...</span>
+    </div>
+
+    <div class="seg-tabs">
+      <button id="tab-ringkasan" class="seg-btn active" onclick="gantiTab('ringkasan')">Ringkasan</button>
+      <button id="tab-riwayat" class="seg-btn" onclick="gantiTab('riwayat')">Riwayat</button>
+    </div>
+
+    <!-- TAB 1: RINGKASAN -->
+    <div id="view-ringkasan">
+      <div id="hero-forecast" class="hero-weather">
+        <div class="hero-sub">Memuat ramalan atmosfer +3 jam...</div>
+      </div>
+
+      <div class="sec-title">Grafik Tren PM2.5 & Proyeksi LSTM</div>
+      <div class="chart-box"><canvas id="pmChart"></canvas></div>
+
+      <div class="sec-title">Analisis Spasial Putaran (PB-07)</div>
+      <div class="grid-3" id="box-spasial">
+        <div class="glass-box"><div class="box-lbl">Min PM2.5</div><div class="box-val">-</div></div>
+        <div class="glass-box"><div class="box-lbl">Rata-rata</div><div class="box-val">-</div></div>
+        <div class="glass-box"><div class="box-lbl">Max PM2.5</div><div class="box-val">-</div></div>
+      </div>
+
+      <div class="sec-title">Rekaman Sensor ESP32 Terkini</div>
+      <div id="box-terkini" class="detail-list" style="font-size:12px;">Memuat data sensor...</div>
+    </div>
+
+    <!-- TAB 2: RIWAYAT -->
+    <div id="view-riwayat" style="display:none;">
+      <input id="cari-riwayat" class="search-input" type="text" placeholder="Cari tanggal (mis. 2026-11-11), waktu, atau nilai..." oninput="terapkanSemuaFilter()" />
+      <div class="filter-chips" id="chip-kategori">
+        <button class="f-chip active" onclick="setKategori('ALL', this)">Semua</button>
+        <button class="f-chip" onclick="setKategori('Baik', this)">🟢 Baik</button>
+        <button class="f-chip" onclick="setKategori('Sedang', this)">🔵 Sedang</button>
+        <button class="f-chip" onclick="setKategori('Tidak Sehat', this)">🟡 Tidak Sehat</button>
+        <button class="f-chip" onclick="setKategori('Sangat Tidak Sehat', this)">🔴 Sangat Tidak Sehat</button>
+        <button class="f-chip" onclick="setKategori('Berbahaya', this)">🟣 Berbahaya</button>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Waktu</th>
+              <th>PM2.5</th>
+              <th>ISPU</th>
+              <th>Kategori</th>
+              <th>Suhu</th>
+            </tr>
+          </thead>
+          <tbody id="tbody-riwayat">
+            <tr><td colspan="5" style="text-align:center;color:#94a3b8;padding:14px;">Memuat data...</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="table-foot">
+        <span id="info-halaman">0 data</span>
+        <button class="btn-mini" onclick="unduhCSV()">⬇️ Unduh CSV</button>
+      </div>
+    </div>
+
+    <div class="btn-row">
+      <button id="btn-refresh" class="btn-sky" onclick="aksiRefresh(this)">🔄 Refresh Data</button>
+      <button id="btn-fokus" class="btn-sky" onclick="aksiFokus(this)">📍 Fokus Lokasi</button>
+    </div>
+  </div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script>
+    const map = L.map("map", { zoomControl: false }).setView([-5.3971, 105.2668], 13);
+    L.control.zoom({ position: "bottomleft" }).addTo(map);
+
+    L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}", {
+      maxZoom: 19, attribution: "&copy; Esri"
+    }).addTo(map);
+
+    const layerPeta = L.layerGroup().addTo(map);
+    let posisiTerakhir = [-5.3971, 105.2668];
+    let dataTerkiniObj = null;
+    let markerUtama = null;
+    let chartInstance = null;
+    let blurAktif = true;
+    let mapDark = false;
+    let semuaDataMentah = [];
+    let dataTersaring = [];
+    let forecastCache = null;
+    let filterKatAktif = "ALL";
+
+    function toggleBlur() {
+      blurAktif = !blurAktif;
+      document.getElementById("blur-layer").classList.toggle("off", !blurAktif);
+      document.getElementById("btn-blur").textContent = blurAktif ? "✨ Focus Blur: ON" : "🌤️ Focus Blur: OFF";
+    }
+
+    function toggleMapTheme() {
+      mapDark = !mapDark;
+      document.body.classList.toggle("map-dark", mapDark);
+      document.getElementById("btn-theme").textContent = mapDark ? "☀️ Map Terang" : "🌙 Map Gelap";
+    }
+
+    function gantiTab(nama) {
+      document.getElementById("view-ringkasan").style.display = nama === "ringkasan" ? "block" : "none";
+      document.getElementById("view-riwayat").style.display = nama === "riwayat" ? "block" : "none";
+      document.getElementById("tab-ringkasan").classList.toggle("active", nama === "ringkasan");
+      document.getElementById("tab-riwayat").classList.toggle("active", nama === "riwayat");
+    }
+
+    function warnaISPU(ispu) {
+      if (ispu <= 50) return { bg: "#dcfce7", fg: "#15803d", pin: "#22c55e", icon: "🌿" };
+      if (ispu <= 100) return { bg: "#e0f2fe", fg: "#0369a1", pin: "#0ea5e9", icon: "⛅" };
+      if (ispu <= 200) return { bg: "#fef9c3", fg: "#a16207", pin: "#eab308", icon: "😷" };
+      if (ispu <= 300) return { bg: "#ffe4e6", fg: "#be123c", pin: "#f43f5e", icon: "🚨" };
+      return { bg: "#f3e8ff", fg: "#6b21a8", pin: "#9333ea", icon: "☠️" };
+    }
+
+    async function aksiRefresh(btn) {
+      btn.classList.add("is-active");
+      btn.textContent = "⏳ Memuat...";
+      await muatSemua();
+      btn.textContent = "✓ Diperbarui";
+      setTimeout(() => {
+        btn.classList.remove("is-active");
+        btn.textContent = "🔄 Refresh Data";
+      }, 750);
+    }
+
+    function aksiFokus(btn) {
+      btn.classList.add("is-active");
+      btn.textContent = "🎯 Memusatkan...";
+      map.flyTo(posisiTerakhir, 16, { duration: 1 });
+      if (markerUtama && map.hasLayer(markerUtama)) {
+        setTimeout(() => markerUtama.openPopup(), 400);
+      }
+      setTimeout(() => {
+        btn.classList.remove("is-active");
+        btn.textContent = "📍 Fokus Lokasi";
+      }, 750);
+    }
+
+    function setKategori(kat, el) {
+      filterKatAktif = kat;
+      document.querySelectorAll(".f-chip").forEach(c => c.classList.remove("active"));
+      el.classList.add("active");
+      terapkanSemuaFilter();
+    }
+
+    function ambilJamWIB(item) {
+      if (item.timestamp_wib && item.timestamp_wib.length >= 2) {
+        return parseInt(item.timestamp_wib.slice(0, 2), 10);
+      }
+      if (item.created_at) {
+        const dt = new Date(item.created_at);
+        if (!isNaN(dt)) return dt.getHours();
+      }
+      return -1;
+    }
+
+    // Filter terpadu: yang tidak cocok hilang dari tabel DAN hilang dari peta!
+    function terapkanSemuaFilter() {
+      const sesi = document.getElementById("filter-sesi").value;
+      const q = (document.getElementById("cari-riwayat").value || "").toLowerCase();
+
+      dataTersaring = semuaDataMentah.filter(d => {
+        const h = ambilJamWIB(d);
+        const cocokSesi =
+          sesi === "ALL" ||
+          (sesi === "PAGI" && h >= 5 && h <= 11) ||
+          (sesi === "SORE" && h >= 15 && h <= 21);
+
+        const cocokKat =
+          filterKatAktif === "ALL" ||
+          (d.kategori || "").toLowerCase() === filterKatAktif.toLowerCase();
+
+        const teks = `${d.created_at || ""} ${d.timestamp_wib || ""} ${d.pm25} ${d.ispu} ${d.kategori || ""}`.toLowerCase();
+        const cocokCari = !q || teks.includes(q);
+
+        return cocokSesi && cocokKat && cocokCari;
+      });
+
+      document.getElementById("sub-count").textContent = `${dataTersaring.length} data tersimpan`;
+      renderTabel(dataTersaring);
+      renderTitikDanSpasial(dataTersaring);
+      gambarGrafik(dataTersaring, forecastCache);
+    }
+
+    function renderTabel(list) {
+      const tbody = document.getElementById("tbody-riwayat");
+      document.getElementById("info-halaman").textContent = `${list.length} data ditampilkan`;
+
+      if (list.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="5" style="text-align:center;color:#94a3b8;padding:12px;">Tidak ada data yang cocok</td></tr>`;
+        return;
+      }
+
+      tbody.innerHTML = "";
+      [...list].reverse().slice(0, 150).forEach(p => {
+        const w = warnaISPU(p.ispu || 50);
+        const tgl = (p.created_at || "").slice(0, 10);
+        const jam = p.timestamp_wib || (p.created_at || "").slice(11, 19) || "-";
+        const tr = document.createElement("tr");
+        tr.innerHTML = `
+          <td><b>${jam}</b><br><small style="color:#64748b;font-size:9.5px;">${tgl}</small></td>
+          <td><b>${p.pm25}</b></td>
+          <td>${p.ispu}</td>
+          <td><span class="cat-pill" style="background:${w.bg};color:${w.fg}">${w.icon} ${p.kategori}</span></td>
+          <td>${p.temperature ?? "-"}°C</td>
+        `;
+        tr.onclick = () => {
+          if (p.latitude && p.longitude) {
+            map.flyTo([p.latitude, p.longitude], 16, { duration: 0.9 });
+            L.popup()
+              .setLatLng([p.latitude, p.longitude])
+              .setContent(`<b>📍 Detail Titik</b><br>${tgl} ${jam} WIB<br>PM2.5: <b>${p.pm25} µg/m³</b> | ISPU: <b>${p.ispu}</b> (${p.kategori})`)
+              .openOn(map);
+          }
+        };
+        tbody.appendChild(tr);
+      });
+    }
+
+    function unduhCSV() {
+      if (!dataTersaring.length) return;
+      const header = "tanggal,waktu_wib,pm25,ispu,kategori,temperature,humidity,latitude,longitude\n";
+      const rows = dataTersaring.map(d =>
+        `"${(d.created_at || "").slice(0, 10)}","${d.timestamp_wib || ""}",${d.pm25},${d.ispu},"${d.kategori}",${d.temperature ?? ""},${d.humidity ?? ""},${d.latitude ?? ""},${d.longitude ?? ""}`
+      ).join("\n");
+      const blob = new Blob([header + rows], { type: "text/csv;charset=utf-8;" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = "spatial_air_quality_riwayat.csv";
+      a.click();
+    }
+
+    function gambarGrafik(riwayat, forecastData) {
+      const ctx = document.getElementById("pmChart").getContext("2d");
+      if (chartInstance) chartInstance.destroy();
+
+      const slice = riwayat.slice(-10);
+      const labels = slice.map(d => d.timestamp_wib ? d.timestamp_wib.slice(0, 5) : ((d.created_at || "").slice(11, 16) || "Titik"));
+      const values = slice.map(d => Number(d.pm25));
+
+      if (forecastData && forecastData.pm25_prediksi !== undefined) {
+        labels.push("+3j LSTM");
+        values.push(Number(forecastData.pm25_prediksi));
+      }
+
+      chartInstance = new Chart(ctx, {
+        type: "line",
+        data: {
+          labels: labels.length ? labels : ["Data"],
+          datasets: [{
+            label: "PM2.5 (µg/m³)",
+            data: values.length ? values : [0],
+            borderColor: "#0284c7",
+            backgroundColor: "rgba(14, 165, 233, 0.16)",
+            borderWidth: 2.5,
+            pointBackgroundColor: "#ffffff",
+            pointBorderColor: "#0284c7",
+            pointRadius: 3.5,
+            tension: 0.38,
+            fill: true
+          }]
+        },
+        options: {
+          responsive: true, maintainAspectRatio: false, animation: false,
+          plugins: { legend: { display: false } },
+          scales: {
+            x: { ticks: { color: "#64748b", font: { size: 9 } }, grid: { display: false } },
+            y: { ticks: { color: "#64748b", font: { size: 9 } }, grid: { color: "rgba(148,163,184,0.2)" } }
+          }
+        }
+      });
+    }
+
+    function renderTitikDanSpasial(list) {
+      // Hapus seluruh marker dan popup lama di peta saat filter berubah
+      layerPeta.clearLayers();
+      map.closePopup();
+
+      const nilaiPM = [];
+      let adaTitikTerbaruDiFilter = false;
+
+      list.forEach(p => {
+        if (!p.latitude || !p.longitude) return;
+        nilaiPM.push(Number(p.pm25));
+
+        if (dataTerkiniObj && p.id && p.id === dataTerkiniObj.id) {
+          adaTitikTerbaruDiFilter = true;
+        }
+
+        const w = warnaISPU(p.ispu || 50);
+        L.circleMarker([p.latitude, p.longitude], {
+          radius: 6, fillColor: w.pin, color: "#ffffff", weight: 2, fillOpacity: 0.9
+        }).addTo(layerPeta).bindPopup(`
+          <b>Detail Titik (PB-10)</b><br>
+          Waktu: ${(p.created_at || "").slice(0, 10)} ${p.timestamp_wib || ""}<br>
+          PM2.5: ${p.pm25} µg/m³ | ISPU: ${p.ispu} (${p.kategori})<br>
+          Suhu: ${p.temperature ?? "-"}°C | RH: ${p.humidity ?? "-"}%<br>
+          GPS: ${p.latitude}, ${p.longitude}
+        `);
+      });
+
+      // Tampilkan pin radar utama HANYA jika datanya lolos filter!
+      if (markerUtama && adaTitikTerbaruDiFilter) {
+        markerUtama.addTo(layerPeta);
+      }
+
+      if (nilaiPM.length > 0) {
+        const min = Math.min(...nilaiPM).toFixed(1);
+        const max = Math.max(...nilaiPM).toFixed(1);
+        const avg = (nilaiPM.reduce((a, b) => a + b, 0) / nilaiPM.length).toFixed(1);
+        document.getElementById("box-spasial").innerHTML = `
+          <div class="glass-box"><div class="box-lbl">Min PM2.5</div><div class="box-val" style="color:#16a34a">${min}</div></div>
+          <div class="glass-box"><div class="box-lbl">Rata-rata</div><div class="box-val" style="color:#0284c7">${avg}</div></div>
+          <div class="glass-box"><div class="box-lbl">Max PM2.5</div><div class="box-val" style="color:#e11d48">${max}</div></div>
+        `;
+      } else {
+        document.getElementById("box-spasial").innerHTML = `
+          <div class="glass-box"><div class="box-lbl">Min PM2.5</div><div class="box-val">-</div></div>
+          <div class="glass-box"><div class="box-lbl">Rata-rata</div><div class="box-val">-</div></div>
+          <div class="glass-box"><div class="box-lbl">Max PM2.5</div><div class="box-val">-</div></div>
+        `;
+      }
+    }
+
+    // Mengambil data dari PengukuranList (500 baris terakhir Supabase) atau GeoJSON /api/peta/
+    async function ambilSemuaDataSupabase() {
+      const kandidat = ["/api/pengukuran/", "/api/logs/", "/api/riwayat/", "/api/peta/?jam=168"];
+      for (const url of kandidat) {
+        try {
+          const r = await fetch(url);
+          if (!r.ok) continue;
+          const raw = await r.json();
+
+          // Jika GeoJSON FeatureCollection dari PetaGeoJSON
+          if (raw && raw.type === "FeatureCollection" && Array.isArray(raw.features)) {
+            const mapped = raw.features.map(f => ({
+              id: f.properties.id,
+              created_at: f.properties.waktu,
+              timestamp_wib: (f.properties.waktu || "").slice(11, 19),
+              pm25: f.properties.pm25,
+              ispu: f.properties.ispu,
+              kategori: f.properties.kategori,
+              longitude: f.geometry.coordinates[0],
+              latitude: f.geometry.coordinates[1]
+            }));
+            if (mapped.length > 0) return mapped.reverse();
+          }
+
+          // Jika array biasa dari PengukuranList
+          const arr = Array.isArray(raw) ? raw : (raw.results || raw.data || []);
+          if (arr.length > 0) return arr.reverse();
+        } catch {}
+      }
+      return [];
+    }
+
+    async function muatSemua() {
+      layerPeta.clearLayers();
+      markerUtama = null;
+      dataTerkiniObj = null;
+
+      // 1. Forecast LSTM (+3 Jam)
+      try {
+        const f = await fetch("/api/forecast/").then(r => r.json());
+        forecastCache = f;
+        const w = warnaISPU(f.ispu);
+        document.getElementById("hero-forecast").innerHTML = `
+          <div class="hero-top">
+            <div>
+              <div style="font-size:11px;opacity:0.9;">Prediksi +3 Jam (LSTM)</div>
+              <div class="hero-temp">${f.pm25_prediksi} <span style="font-size:13px;font-weight:500;">µg/m³</span></div>
+            </div>
+            <span class="hero-badge">${w.icon} ISPU ${f.ispu} · ${f.kategori}</span>
+          </div>
+          <div class="hero-sub">🕒 Target: ${(f.waktu_prediksi || "").replace("T", " ").slice(0, 16)} WIB</div>
+        `;
+      } catch {
+        document.getElementById("hero-forecast").innerHTML = `<div class="hero-sub">AI Service sedang offline 💤</div>`;
+      }
+
+      // 2. Titik Terkini ESP32
+      try {
+        const res = await fetch("/api/terkini/").then(r => r.json());
+        const chip = document.getElementById("status-alat");
+        if (!res.ada_data) {
+          chip.textContent = "Menunggu Data";
+          document.getElementById("box-terkini").textContent = "Database kosong, siap ambil data baru.";
+        } else {
+          chip.textContent = res.alat_aktif ? "🟢 ESP32 Aktif" : "🌤️ ESP32 Standby";
+          const d = res.data;
+          dataTerkiniObj = d;
+          const w = warnaISPU(d.ispu);
+          const waktu = `${(d.created_at || "").slice(0, 10)} ${d.timestamp_wib || (d.created_at || "").slice(11, 16)}`;
+          posisiTerakhir = [d.latitude, d.longitude];
+
+          document.getElementById("box-terkini").innerHTML = `
+            <div class="row"><span>PM2.5 / ISPU</span><b>${d.pm25} µg/m³ (${d.ispu})</b></div>
+            <div class="row"><span>Kondisi Udara</span><span class="cat-pill" style="background:${w.bg};color:${w.fg}">${w.icon} ${d.kategori}</span></div>
+            <div class="row"><span>Suhu & Lembap</span><b>🌡️ ${d.temperature}°C &nbsp; 💧 ${d.humidity}%</b></div>
+            <div class="row"><span>Waktu Rekam</span><b>${waktu} WIB</b></div>
+          `;
+
+          map.setView(posisiTerakhir, 15);
+          const icon = L.divIcon({
+            className: "",
+            html: `<div class="radar-pin" style="background:${w.pin}"></div>`,
+            iconSize: [24, 24], iconAnchor: [12, 12]
+          });
+          markerUtama = L.marker(posisiTerakhir, { icon }).bindPopup(`
+            <div style="padding:2px">
+              <b style="color:#0284c7;font-size:13px;">📍 Titik Sensor Terbaru</b><br>
+              <small style="color:#64748b;">${waktu} WIB</small><hr style="border:0;border-top:1px solid #e0f2fe;margin:6px 0">
+              PM2.5: <b>${d.pm25} µg/m³</b> | ISPU: <b>${d.ispu}</b> (${d.kategori})<br>
+              Suhu: <b>${d.temperature}°C</b> | RH: <b>${d.humidity}%</b><br>
+              <small style="color:#64748b;">GPS: ${d.latitude}, ${d.longitude}</small>
+            </div>
+          `);
+        }
+      } catch {}
+
+      // 3. Ambil 500 data terbaru dari PengukuranList (termasuk tgl 11 & 25)
+      let list = await ambilSemuaDataSupabase();
+      if (list.length === 0 && dataTerkiniObj) list = [dataTerkiniObj];
+      semuaDataMentah = list;
+      terapkanSemuaFilter();
+      if (markerUtama && map.hasLayer(markerUtama)) markerUtama.openPopup();
+    }
+
+    muatSemua();
+  </script>
+</body>
+</html>
