@@ -30,7 +30,11 @@ class PengukuranList(generics.ListCreateAPIView):
         tanggal = self.request.query_params.get("tanggal")
         if tanggal:
             return qs.filter(created_at__date=tanggal)
-        return qs[:500]
+        try:
+            limit = int(self.request.query_params.get("limit", 500))
+        except ValueError:
+            limit = 500
+        return qs[:min(max(limit, 1), 5000)]
 
 
 class TrenPerJam(APIView):
