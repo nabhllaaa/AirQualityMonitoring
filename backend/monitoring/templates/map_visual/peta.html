@@ -317,7 +317,7 @@
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script>
-    const map = L.map("map", { zoomControl: false }).setView([-5.3971, 105.2668], 13);
+    const map = L.map("map", { zoomControl: false, preferCanvas: true }).setView([-5.3971, 105.2668], 13);
     L.control.zoom({ position: "bottomleft" }).addTo(map);
 
     L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}", {
@@ -522,10 +522,31 @@
       });
     }
 
+    function gambarRute(list) {
+      const p = list
+        .filter(d => Number(d.latitude) > -5.7 && Number(d.latitude) < -5.1 &&
+                     Number(d.longitude) > 105.0 && Number(d.longitude) < 105.5)
+        .map(d => ({
+          ll: [Number(d.latitude), Number(d.longitude)],
+          pin: warnaISPU(d.ispu || 50).pin,
+          t: new Date(d.created_at)
+        }))
+        .filter(d => !isNaN(d.t.getTime()))
+        .sort((a, b) => a.t - b.t);
+
+      for (let i = 1; i < p.length; i++) {
+        if (p[i].t - p[i - 1].t > 5 * 60 * 1000) continue;
+        L.polyline([p[i - 1].ll, p[i].ll], {
+          color: p[i].pin, weight: 5, opacity: 0.85
+        }).addTo(layerPeta);
+      }
+    }
+
     function renderTitikDanSpasial(list) {
       // Hapus seluruh marker dan popup lama di peta saat filter berubah
       layerPeta.clearLayers();
       map.closePopup();
+      gambarRute(list);
 
       const nilaiPM = [];
       let adaTitikTerbaruDiFilter = false;
@@ -575,7 +596,7 @@
 
     // Mengambil data dari PengukuranList (500 baris terakhir Supabase) atau GeoJSON /api/peta/
     async function ambilSemuaDataSupabase() {
-      const kandidat = ["/api/pengukuran/", "/api/logs/", "/api/riwayat/", "/api/peta/?jam=168"];
+      const kandidat = ["/api/pengukuran/?limit=5000", "/api/logs/", "/api/riwayat/", "/api/peta/?jam=168"];
       for (const url of kandidat) {
         try {
           const r = await fetch(url);
@@ -603,6 +624,24 @@
         } catch {}
       }
       return [];
+    }
+
+    function medianaArr(a) {
+      const s = [...a].sort((x, y) => x - y);
+      return s[Math.floor(s.length / 2)];
+    }
+
+    function bersihkanGPS(list) {
+      const dalam = list.filter(d => Number(d.latitude) > -5.7 && Number(d.latitude) < -5.1 &&
+                                     Number(d.longitude) > 105.0 && Number(d.longitude) < 105.5);
+      return dalam.filter((d, i) => {
+        const w = dalam.slice(Math.max(0, i - 3), i + 4);
+        const mLat = medianaArr(w.map(x => Number(x.latitude)));
+        const mLng = medianaArr(w.map(x => Number(x.longitude)));
+        const jarak = Math.hypot((Number(d.latitude) - mLat) * 111000,
+                                 (Number(d.longitude) - mLng) * 111000 * Math.cos(mLat * Math.PI / 180));
+        return jarak < 500;
+      });
     }
 
     async function muatSemua() {
@@ -672,7 +711,7 @@
       // 3. Ambil 500 data terbaru dari PengukuranList (termasuk tgl 11 & 25)
       let list = await ambilSemuaDataSupabase();
       if (list.length === 0 && dataTerkiniObj) list = [dataTerkiniObj];
-      semuaDataMentah = list;
+      semuaDataMentah = bersihkanGPS(list);
       terapkanSemuaFilter();
       if (markerUtama && map.hasLayer(markerUtama)) markerUtama.openPopup();
     }
