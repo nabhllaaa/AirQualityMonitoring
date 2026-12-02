@@ -1,0 +1,6 @@
+{
+  "name": "AeroSpatial — Monitor Kualitas Udara Bandar Lampung",
+  "description": "Pemantauan kualitas udara spasial Bandar Lampung dengan peta interaktif, data sensor backend, dan estimasi tren historis.",
+  "requestFramePermissions": [],
+  "majorCapabilities": []
+}
