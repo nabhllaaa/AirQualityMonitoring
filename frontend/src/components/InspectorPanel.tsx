@@ -265,7 +265,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
 
               <p className="relative mt-1 text-[10px] text-sky-100">
                 {forecast?.method === 'backend'
-                  ? 'Dari endpoint backend; metode prediksi server belum diketahui.'
+                  ? 'Model LSTM +3 Jam (AI Service).'
                   : 'Perataan hingga 10 bacaan terakhir; bukan model AI.'}
               </p>
               <div className="relative mt-2.5 sm:mt-3 flex items-center justify-between gap-2 border-t border-white/20 pt-2 sm:pt-2.5 text-[10.5px] sm:text-[11px] text-sky-100">
