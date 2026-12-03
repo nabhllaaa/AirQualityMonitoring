@@ -320,8 +320,9 @@
     const map = L.map("map", { zoomControl: false, preferCanvas: true }).setView([-5.3971, 105.2668], 13);
     L.control.zoom({ position: "bottomleft" }).addTo(map);
 
-    L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}", {
-      maxZoom: 19, attribution: "&copy; Esri"
+    L.tileLayer(GOOGLE_STREET_TILE_URL, {
+      maxZoom: 20,
+      attribution: "&copy; Google Maps",
     }).addTo(map);
 
     const layerPeta = L.layerGroup().addTo(map);

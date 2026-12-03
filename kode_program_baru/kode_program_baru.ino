@@ -34,7 +34,7 @@
 // ------------------------------------------------------------
 // KALIBRASI SENSOR (WAJIB disesuaikan dengan rangkaianmu)
 // ------------------------------------------------------------
-const float VOC_BASELINE    = 1.10f;   // GANTI: median Vo di udara bersih (hasil MODE_KALIBRASI)
+const float VOC_BASELINE    = 0.57f;   // GANTI: median Vo di udara bersih (hasil MODE_KALIBRASI)
 const float VOLTAGE_DIVIDER = 1.0f;    // GANTI ke 1.5f kalau jalur Vo memakai pembagi 10k + 20k
 const float SENSITIVITY     = 0.005f;  // 0.5 V per 100 ug/m3 (datasheet)
 

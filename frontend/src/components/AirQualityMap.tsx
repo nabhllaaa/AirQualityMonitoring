@@ -27,8 +27,8 @@ interface HoveredPointState extends ScreenPoint {
   record: AirQualityRecord;
 }
 
-const ESRI_STREET_TILE_URL =
-  'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}';
+const GOOGLE_STREET_TILE_URL =
+  'https://mt1.google.com/vt/lyrs=m&x={x}&y={y}&z={z}';
 
 export const AirQualityMap: React.FC<AirQualityMapProps> = ({
   records,
@@ -90,9 +90,9 @@ export const AirQualityMap: React.FC<AirQualityMapProps> = ({
 
     L.control.zoom({ position: 'bottomleft' }).addTo(map);
 
-    L.tileLayer(ESRI_STREET_TILE_URL, {
-      maxZoom: 19,
-      attribution: '&copy; Esri',
+    L.tileLayer(GOOGLE_STREET_TILE_URL, {
+      maxZoom: 20,
+      attribution: '&copy; Google Maps',
     }).addTo(map);
 
     const dataLayer = L.layerGroup().addTo(map);
