@@ -30,9 +30,9 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Atmospheric Esri Street Map Tinting (Light: crisp sky-blue, Dark: deep midnight blue streets) */
+/* Keep the original basemap colors in light mode; tint the tiles for dark mode. */
 .leaflet-tile-pane {
-  filter: hue-rotate(192deg) saturate(1.12) brightness(1.03) contrast(0.96);
+  filter: none;
   transition: filter 0.35s ease;
 }
 
