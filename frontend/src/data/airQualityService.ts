@@ -245,6 +245,8 @@ function normalizeForecast(value: unknown): ForecastData | null {
     ispu,
     kategori: getIspuCategory(ispu),
     waktu_prediksi: predictionTime || formatWibDateTime(new Date(Date.now() + 3 * 60 * 60 * 1000)),
+    waktu_data_terakhir: textValue(data.waktu_data_terakhir) || undefined,
+    sumber: textValue(data.sumber) || undefined,
     method: 'backend',
   };
 }
@@ -343,8 +345,21 @@ export interface LoadedTelemetryBundle {
   warning?: string;
 }
 
-async function requestJson(url: string): Promise<unknown> {
-  const response = await fetch(url, { signal: AbortSignal.timeout(3000) });
+// Prediksi memanggil AI service (cache kosong = ambil data API kualitas udara + hitung LSTM),
+// sedangkan Django menunggu AI service sampai 20 detik.
+const DEFAULT_TIMEOUT_MS = 3000;
+const FORECAST_TIMEOUT_MS = 25000;
+
+async function requestJson(url: string, timeoutMs = DEFAULT_TIMEOUT_MS): Promise<unknown> {
+  let response: Response;
+  try {
+    response = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) });
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'TimeoutError') {
+      throw new Error(`Waktu habis (${timeoutMs / 1000} dtk) untuk ${url}`);
+    }
+    throw error;
+  }
   if (!response.ok) throw new Error(`HTTP ${response.status} untuk ${url}`);
   return response.json() as Promise<unknown>;
 }
@@ -376,36 +391,60 @@ export async function loadTelemetryBundle(
   }
 
   const errors: string[] = [];
+
+  // Ketiga permintaan berjalan paralel: prediksi yang lambat tidak menahan data lain.
+  const forecastTask = requestJson(`${base}/api/forecast/`, FORECAST_TIMEOUT_MS).then(
+    normalizeForecast
+  );
+  const terkiniTask = requestJson(`${base}/api/terkini/`).then(normalizeCurrentStatus);
+  const recordsTask = (async () => {
+    const candidates = [
+      `${base}/api/pengukuran/?limit=5000`,
+      `${base}/api/logs/`,
+      `${base}/api/riwayat/`,
+      `${base}/api/peta/?jam=168`,
+    ];
+    const recordErrors: string[] = [];
+    for (const url of candidates) {
+      try {
+        const found = normalizeRecords(await requestJson(url));
+        if (found.length > 0) return { records: found, recordErrors };
+      } catch (error) {
+        recordErrors.push(
+          error instanceof Error ? error.message : `Endpoint ${url} tidak dapat dibaca.`
+        );
+      }
+    }
+    return { records: [] as AirQualityRecord[], recordErrors };
+  })();
+
+  const [forecastResult, terkiniResult, recordsResult] = await Promise.allSettled([
+    forecastTask,
+    terkiniTask,
+    recordsTask,
+  ]);
+
   let liveForecast: ForecastData | null = null;
   let liveTerkini: TerkiniStatus | null = null;
   let liveRecords: AirQualityRecord[] = [];
 
-  try {
-    liveForecast = normalizeForecast(await requestJson(`${base}/api/forecast/`));
-  } catch (error) {
-    errors.push(error instanceof Error ? error.message : 'Endpoint prediksi tidak dapat dibaca.');
+  if (forecastResult.status === 'fulfilled') {
+    liveForecast = forecastResult.value;
+  } else {
+    const reason: unknown = forecastResult.reason;
+    errors.push(reason instanceof Error ? reason.message : 'Endpoint prediksi tidak dapat dibaca.');
   }
-
-  try {
-    liveTerkini = normalizeCurrentStatus(await requestJson(`${base}/api/terkini/`));
-  } catch (error) {
-    errors.push(error instanceof Error ? error.message : 'Endpoint data terkini tidak dapat dibaca.');
+  if (terkiniResult.status === 'fulfilled') {
+    liveTerkini = terkiniResult.value;
+  } else {
+    const reason: unknown = terkiniResult.reason;
+    errors.push(
+      reason instanceof Error ? reason.message : 'Endpoint data terkini tidak dapat dibaca.'
+    );
   }
-
-  const candidates = [
-    `${base}/api/pengukuran/?limit=5000`,
-    `${base}/api/logs/`,
-    `${base}/api/riwayat/`,
-    `${base}/api/peta/?jam=168`,
-  ];
-
-  for (const url of candidates) {
-    try {
-      liveRecords = normalizeRecords(await requestJson(url));
-      if (liveRecords.length > 0) break;
-    } catch (error) {
-      errors.push(error instanceof Error ? error.message : `Endpoint ${url} tidak dapat dibaca.`);
-    }
+  if (recordsResult.status === 'fulfilled') {
+    liveRecords = recordsResult.value.records;
+    errors.push(...recordsResult.value.recordErrors);
   }
 
   if (liveRecords.length > 0 || liveTerkini?.data) {

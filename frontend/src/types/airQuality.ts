@@ -38,6 +38,10 @@ export interface ForecastData {
   ispu: number;
   kategori: IspuCategory;
   waktu_prediksi: string;
+  /** Waktu titik data terakhir yang dipakai model (hanya dari backend). */
+  waktu_data_terakhir?: string;
+  /** Nama sumber data yang dipakai AI service (mis. "Open-Meteo Air Quality"). */
+  sumber?: string;
   method?: ForecastMethod;
 }
 

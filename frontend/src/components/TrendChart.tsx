@@ -32,7 +32,7 @@ export const TrendChart: React.FC<TrendChartProps> = ({ records, forecast }) => 
 
     if (forecast && Number.isFinite(Number(forecast.pm25_prediksi))) {
       base.push({
-        label: forecast.method === 'backend' ? '+3j API' : '+3j Est.',
+        label: forecast.method === 'backend' ? '+3j Kota' : '+3j Est.',
         fullTime: (forecast.waktu_prediksi || '').replace('T', ' ').slice(0, 16) + ' WIB',
         pm25: Number(forecast.pm25_prediksi),
         ispu: Number(forecast.ispu ?? pm25ToIspu(Number(forecast.pm25_prediksi))),
@@ -85,7 +85,10 @@ export const TrendChart: React.FC<TrendChartProps> = ({ records, forecast }) => 
 
   const hasForecastEdge =
     points[points.length - 1]?.isForecast && points.length >= 2;
-  const forecastLine = hasForecastEdge
+  // Prediksi backend berasal dari data kota (API eksternal), bukan lanjutan data sensor:
+  // titiknya ditampilkan terpisah, tanpa garis yang menyambung ke deret sensor.
+  const isBackendForecast = forecast?.method === 'backend';
+  const forecastLine = hasForecastEdge && !isBackendForecast
     ? {
         x1: getX(points.length - 2),
         y1: getY(points[points.length - 2].pm25),
@@ -108,8 +111,12 @@ export const TrendChart: React.FC<TrendChartProps> = ({ records, forecast }) => 
           </span>
           {hasForecastEdge && (
             <span className="inline-flex items-center gap-1.5">
-              <span className="h-0.5 w-3 border-t-2 border-dashed border-indigo-500 dark:border-indigo-400" />
-              <span>{forecast?.method === 'backend' ? 'Proyeksi backend' : 'Estimasi historis'}</span>
+              {isBackendForecast ? (
+                <span className="h-2 w-2 rounded-full bg-indigo-500 dark:bg-indigo-400" />
+              ) : (
+                <span className="h-0.5 w-3 border-t-2 border-dashed border-indigo-500 dark:border-indigo-400" />
+              )}
+              <span>{isBackendForecast ? 'Prediksi kota (terpisah)' : 'Estimasi historis'}</span>
             </span>
           )}
         </div>
@@ -118,7 +125,7 @@ export const TrendChart: React.FC<TrendChartProps> = ({ records, forecast }) => 
             {activePoint.pm25} µg/m³ · {activePoint.label}
           </span>
         ) : (
-          <span className="font-mono-tabular text-slate-400 dark:text-slate-500">
+          <span className="font-mono-tabular text-slate-500 dark:text-slate-400">
             {points.length} titik
           </span>
         )}

@@ -436,7 +436,7 @@ export const AirQualityMap: React.FC<AirQualityMapProps> = ({
             <span>Suhu: {selectedRecord.temperature ?? '-'}°C</span>
             <span>RH: {selectedRecord.humidity ?? '-'}%</span>
           </div>
-          <div className="mt-1 font-mono-tabular text-[10px] text-slate-400 dark:text-slate-500">
+          <div className="mt-1 font-mono-tabular text-[10px] text-slate-500 dark:text-slate-400">
             GPS: {selectedRecord.latitude.toFixed(4)}, {selectedRecord.longitude.toFixed(4)}
           </div>
 

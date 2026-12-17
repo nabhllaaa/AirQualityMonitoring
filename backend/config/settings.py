@@ -139,3 +139,14 @@ MAILERS = {
 CORS_ALLOW_ALL_ORIGINS = True
 
 AI_SERVICE_URL = os.getenv("AI_SERVICE_URL", "http://127.0.0.1:8001")
+
+ALLOWED_HOSTS = ["localhost", "127.0.0.1", ".trycloudflare.com"]
+
+CSRF_TRUSTED_ORIGINS = [
+    "https://*.trycloudflare.com",
+]
+
+# Jika pakai django-cors-headers:
+CORS_ALLOWED_ORIGIN_REGEXES = [
+    r"^https://.*\.trycloudflare\.com$",
+]

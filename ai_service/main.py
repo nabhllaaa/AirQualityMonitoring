@@ -25,7 +25,7 @@ def health():
 
 @app.get("/forecast")
 def forecast():
-    """Prediksi PM2.5 3 jam ke depan dari 8 titik anchor terakhir Weatherbit."""
+    """Prediksi PM2.5 3 jam ke depan dari 8 titik anchor terakhir (sumber: weatherbit.SUMBER)."""
     if _cache["hasil"] and time.time() - _cache["t"] < config.CACHE_DETIK:
         return {**_cache["hasil"], "dari_cache": True}
     try:
@@ -37,6 +37,7 @@ def forecast():
     except weatherbit.DataTidakLengkap as e:
         raise HTTPException(422, str(e))
     hasil = {
+        "sumber": weatherbit.SUMBER,
         "waktu_data_terakhir": waktu[-1].isoformat(),
         "waktu_prediksi": (waktu[-1] + timedelta(hours=fc.horizon_jam)).isoformat(),
         "pm25_terakhir": nilai[-1],

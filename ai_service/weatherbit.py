@@ -1,17 +1,29 @@
+from datetime import datetime, timedelta, timezone
+
 import pandas as pd
 import requests
 
 import config
 
 URL_OPEN_METEO_AQ = "https://air-quality-api.open-meteo.com/v1/air-quality"
+SUMBER = "Open-Meteo Air Quality"   # dikirim ke frontend lewat /forecast
+WIB = timezone(timedelta(hours=7))  # WIB tidak mengenal DST
 
 
 class DataTidakLengkap(Exception):
     pass
 
 
-def ambil_riwayat():
-    """Riwayat kualitas udara per jam dari Open-Meteo (4 hari terakhir)."""
+def ambil_riwayat(sekarang=None):
+    """Riwayat kualitas udara per jam dari Open-Meteo (4 hari terakhir).
+
+    Respons memuat 24 jam hari ini (forecast_days=1), termasuk jam yang BELUM terjadi
+    (prakiraan model). Jam setelah `sekarang` dibuang supaya window LSTM hanya berisi
+    nilai yang sudah lewat. `sekarang` (waktu WIB tanpa zona) hanya untuk pengujian.
+    """
+    if sekarang is None:
+        sekarang = datetime.now(WIB).replace(tzinfo=None)
+    batas = sekarang.replace(minute=0, second=0, microsecond=0)
     r = requests.get(
         URL_OPEN_METEO_AQ,
         params={
@@ -30,7 +42,7 @@ def ambil_riwayat():
     return [
         {config.WAKTU_FIELD: t, "pm25": p}
         for t, p in zip(hourly["time"], hourly["pm2_5"])
-        if p is not None
+        if p is not None and datetime.fromisoformat(t) <= batas
     ]
 
 

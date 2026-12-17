@@ -1,4 +1,4 @@
-import React, { useMemo, useRef } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   ChevronDown,
   ChevronUp,
@@ -21,6 +21,7 @@ import type {
 } from '../types/airQuality';
 import { exportRecordsToCsv, getIspuStyle } from '../utils/ispu';
 import { TrendChart } from './TrendChart';
+import { WeatherPanel } from './WeatherPanel';
 
 export type InspectorTab = 'ringkasan' | 'riwayat' | 'putaran';
 
@@ -65,6 +66,18 @@ const CATEGORIES: Array<'ALL' | IspuCategory> = [
   'Berbahaya',
 ];
 
+const MONTHS_ID = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+
+/** 2026-11-29T12:17:00 -> "29 Nov, 12:17 WIB" */
+function formatForecastTarget(iso: string, withZone = true): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})/.exec(iso);
+  if (!m) return iso;
+  return `${Number(m[3])} ${MONTHS_ID[Number(m[2]) - 1]}, ${m[4]}:${m[5]}${withZone ? ' WIB' : ''}`;
+}
+
+// Titik tengah Bandar Lampung, dipakai bila belum ada rekaman yang bisa diperiksa
+const FALLBACK_COORD = { lat: -5.4295, lng: 105.261 };
+
 export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   isOpen,
   activeTab,
@@ -95,6 +108,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   onToggleMobileExpand,
 }) => {
   const fileRef = useRef<HTMLInputElement | null>(null);
+  const [isWeatherOpen, setIsWeatherOpen] = useState(false);
 
   const stats = useMemo(() => {
     if (!filteredRecords.length) {
@@ -131,12 +145,6 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   const inspectedStyle = inspectedRecord ? getIspuStyle(inspectedRecord.ispu) : null;
   const forecastStyle = forecast ? getIspuStyle(forecast.ispu) : null;
 
-  const forecastDelta = useMemo(() => {
-    if (!forecast || !inspectedRecord) return null;
-    const diff = forecast.pm25_prediksi - inspectedRecord.pm25;
-    return Number(diff.toFixed(1));
-  }, [forecast, inspectedRecord]);
-
   const statusText = useMemo(() => {
     if (isLoading) return 'Memuat data...';
     if (sourceMode === 'live' && terkini?.alat_aktif) return '● ESP32 Aktif';
@@ -154,8 +162,8 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
 
   return (
     <aside
-      className={`fixed bottom-2.5 left-2.5 right-2.5 z-[550] flex flex-col rounded-[22px] sm:rounded-[26px] border border-white/95 bg-gradient-to-b from-white/88 to-sky-50/84 shadow-[0_18px_44px_rgba(2,132,199,0.18)] backdrop-blur-xl transition-[max-height] duration-200 lg:top-4 lg:bottom-4 lg:left-auto lg:right-4 lg:max-h-none lg:w-[392px] dark:border-sky-500/20 dark:from-slate-900/90 dark:to-slate-950/92 dark:shadow-[0_20px_48px_rgba(0,0,0,0.5)] ${
-        isMobileExpanded ? 'max-h-[78vh]' : 'max-h-[46vh]'
+      className={`fixed bottom-2.5 left-2.5 right-2.5 z-[550] flex flex-col rounded-[22px] sm:rounded-[26px] border border-white/95 bg-gradient-to-b from-white/88 to-sky-50/84 shadow-[0_18px_44px_rgba(2,132,199,0.18)] backdrop-blur-xl transition-[height] duration-200 lg:top-4 lg:bottom-4 lg:left-auto lg:right-4 lg:h-auto lg:max-h-none lg:w-[392px] dark:border-sky-500/20 dark:from-slate-900/90 dark:to-slate-950/92 dark:shadow-[0_20px_48px_rgba(0,0,0,0.5)] ${
+        isMobileExpanded ? 'h-[78vh]' : 'h-[46vh]'
       }`}
     >
       {/* Header */}
@@ -224,63 +232,85 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
       </div>
 
       {/* Scrollable Body */}
-      <div className="custom-scroll flex-1 overflow-y-auto px-4 py-3 sm:px-5 sm:py-3.5 space-y-3.5 sm:space-y-4">
+      <div
+        className={`custom-scroll flex-1 overflow-y-auto px-4 py-3 sm:px-5 sm:py-3.5 ${
+          activeTab === 'riwayat' ? 'flex flex-col' : 'space-y-3.5 sm:space-y-4'
+        }`}
+      >
         {/* TAB 1: RINGKASAN */}
         {activeTab === 'ringkasan' && (
           <>
-            {/* Historical +3h estimate hero with animated floating orbs */}
-            <div className="relative overflow-hidden rounded-[20px] bg-gradient-to-br from-sky-500 via-blue-500 to-indigo-600 p-3.5 sm:p-4 text-white shadow-[0_10px_26px_rgba(14,165,233,0.3)] dark:from-sky-600 dark:via-blue-700 dark:to-indigo-900">
-              {/* Primary & secondary smoothly drifting circular orbs */}
-              <div
-                aria-hidden="true"
-                className="hero-orb-primary pointer-events-none absolute -top-9 -right-7 h-32 w-32 rounded-full"
-              />
-              <div
-                aria-hidden="true"
-                className="hero-orb-secondary pointer-events-none absolute -bottom-10 right-10 h-24 w-24 rounded-full"
-              />
-              <div className="relative flex flex-wrap items-start justify-between gap-2">
-                <div>
-                  <div className="text-[11px] font-medium text-sky-100">
-                    {forecast?.method === 'backend'
-                      ? 'Proyeksi +3 Jam (backend)'
-                      : 'Estimasi +3 Jam (tren historis)'}
-                  </div>
-                  <div className="mt-0.5 sm:mt-1 flex items-baseline gap-1.5">
-                    <span className="font-mono-tabular text-2xl sm:text-3xl font-bold tracking-tight">
-                      {forecast ? forecast.pm25_prediksi : '—'}
+            {/* Estimasi +3 jam: kartu tenang (tanpa animasi) yang membuka panel cuaca saat diklik */}
+            <div>
+              <button
+                type="button"
+                onClick={() => setIsWeatherOpen((o) => !o)}
+                aria-expanded={isWeatherOpen}
+                aria-controls="weather-panel"
+                className="block w-full rounded-[20px] border border-sky-200/90 bg-sky-50/90 p-3.5 text-left text-sky-950 transition-colors hover:bg-sky-100/80 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-600 sm:p-4 dark:border-slate-700 dark:bg-slate-900/80 dark:text-slate-100 dark:hover:bg-slate-900"
+              >
+                <span className="flex flex-wrap items-start justify-between gap-2">
+                  <span className="block">
+                    <span className="block text-[11px] font-medium text-sky-800 dark:text-sky-300">
+                      {forecast?.method === 'backend'
+                        ? 'Estimasi PM2.5 +3 Jam (kota)'
+                        : 'Estimasi +3 Jam (tren historis)'}
                     </span>
-                    <span className="text-xs font-medium text-sky-100">µg/m³</span>
-                  </div>
-                </div>
-                {forecast && forecastStyle && (
-                  <div className="flex flex-col items-end gap-1">
-                    <div className="inline-flex items-center gap-1.5 rounded-full border border-white/30 bg-white/18 px-2.5 py-1 text-[10.5px] sm:text-[11px] font-semibold text-white whitespace-nowrap backdrop-blur-sm">
-                      <CloudSun className="h-3.5 w-3.5 shrink-0" />
-                      <span>ISPU {forecast.ispu} · {forecast.kategori}</span>
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              <p className="relative mt-1 text-[10px] text-sky-100">
-                {forecast?.method === 'backend'
-                  ? 'Model LSTM +3 Jam (AI Service).'
-                  : 'Perataan hingga 10 bacaan terakhir; bukan model AI.'}
-              </p>
-              <div className="relative mt-2.5 sm:mt-3 flex items-center justify-between gap-2 border-t border-white/20 pt-2 sm:pt-2.5 text-[10.5px] sm:text-[11px] text-sky-100">
-                <span className="font-mono-tabular truncate">
-                  Target:{' '}
-                  {forecast
-                    ? `${forecast.waktu_prediksi.replace('T', ' ').slice(0, 16)} WIB`
-                    : 'Menghitung...'}
-                </span>
-                {forecastDelta !== null && (
-                  <span className="font-mono-tabular font-semibold text-white whitespace-nowrap shrink-0">
-                    {forecastDelta > 0 ? `+${forecastDelta}` : forecastDelta} µg/m³
+                    <span className="mt-0.5 flex items-baseline gap-1.5 sm:mt-1">
+                      <span className="font-mono-tabular text-2xl font-bold tracking-tight text-sky-900 sm:text-3xl dark:text-white">
+                        {forecast ? forecast.pm25_prediksi : '—'}
+                      </span>
+                      <span className="text-xs font-medium text-sky-800 dark:text-sky-300">
+                        µg/m³
+                      </span>
+                    </span>
                   </span>
-                )}
-              </div>
+                  {forecast && forecastStyle && (
+                    <span
+                      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[10.5px] font-semibold whitespace-nowrap sm:text-[11px] ${forecastStyle.surfaceTintClass}`}
+                    >
+                      <CloudSun className="h-3.5 w-3.5 shrink-0" />
+                      ISPU {forecast.ispu} · {forecast.kategori}
+                    </span>
+                  )}
+                </span>
+
+                <span className="mt-1 block text-[11px] text-sky-800 dark:text-slate-400">
+                  {forecast?.method === 'backend'
+                    ? forecast.waktu_data_terakhir
+                      ? `Model LSTM · ${forecast.sumber ?? 'data kota'} s.d. ${formatForecastTarget(forecast.waktu_data_terakhir, false)}`
+                      : `Model LSTM (AI Service) · ${forecast.sumber ?? 'data kota'}.`
+                    : 'Perataan hingga 10 bacaan terakhir; bukan model AI.'}
+                </span>
+
+                <span className="mt-2.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t border-sky-200/80 pt-2 text-[11px] text-sky-900 sm:mt-3 sm:pt-2.5 sm:text-xs dark:border-slate-700 dark:text-slate-300">
+                  <span>
+                    Perkiraan untuk{' '}
+                    <span className="font-semibold tabular-nums">
+                      {forecast
+                        ? formatForecastTarget(forecast.waktu_prediksi, forecast.method !== 'backend')
+                        : 'Menghitung...'}
+                    </span>
+                  </span>
+                  <span className="inline-flex shrink-0 items-center gap-1 font-semibold text-sky-700 dark:text-sky-300">
+                    {isWeatherOpen ? 'Tutup cuaca' : 'Lihat cuaca'}
+                    <ChevronDown
+                      className={`h-3.5 w-3.5 transition-transform ${isWeatherOpen ? 'rotate-180' : ''}`}
+                    />
+                  </span>
+                </span>
+              </button>
+
+              {isWeatherOpen && (
+                <div className="mt-2">
+                  <WeatherPanel
+                    id="weather-panel"
+                    lat={inspectedRecord?.latitude ?? FALLBACK_COORD.lat}
+                    lng={inspectedRecord?.longitude ?? FALLBACK_COORD.lng}
+                    locationName={inspectedRecord?.location_name}
+                  />
+                </div>
+              )}
             </div>
 
             {/* Chart */}
@@ -289,7 +319,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 <h2 className="text-[11px] font-bold tracking-wide text-sky-800 uppercase dark:text-sky-300">
                   Grafik Tren PM2.5 &amp; Proyeksi
                 </h2>
-                <span className="text-[10.5px] text-slate-400 dark:text-slate-500">
+                <span className="text-[10.5px] text-slate-500 dark:text-slate-400">
                   Hover titik
                 </span>
               </div>
@@ -409,9 +439,9 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
 
         {/* TAB 2: RIWAYAT */}
         {activeTab === 'riwayat' && (
-          <div className="space-y-3">
+          <div className="flex min-h-0 flex-1 flex-col gap-3">
             {/* Search Input */}
-            <div className="relative">
+            <div className="relative shrink-0">
               <Search className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-slate-400" />
               <input
                 type="text"
@@ -423,7 +453,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             </div>
 
             {/* Interactive Category Filter Bar */}
-            <div className="flex flex-wrap items-center gap-1.5">
+            <div className="custom-scroll flex shrink-0 flex-nowrap items-center gap-1.5 overflow-x-auto pb-1 lg:flex-wrap lg:overflow-visible lg:pb-0">
               {CATEGORIES.map((cat) => {
                 const active = categoryFilter === cat;
                 return (
@@ -454,7 +484,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             </div>
 
             {/* Data Table */}
-            <div className="custom-scroll max-h-64 overflow-auto rounded-xl border border-slate-200/90 bg-white dark:border-slate-800 dark:bg-slate-950/60">
+            <div className="custom-scroll min-h-28 flex-1 overflow-auto rounded-xl border border-slate-200/90 bg-white dark:border-slate-800 dark:bg-slate-950/60">
               <table className="w-full border-collapse text-left text-[11px]">
                 <thead className="sticky top-0 z-10 border-b border-slate-200 bg-slate-50 text-slate-600 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300">
                   <tr>
@@ -470,7 +500,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                     <tr>
                       <td
                         colSpan={5}
-                        className="px-3 py-8 text-center text-xs text-slate-400 dark:text-slate-500"
+                        className="px-3 py-8 text-center text-xs text-slate-500 dark:text-slate-400"
                       >
                         Tidak ada rekaman yang sesuai dengan filter.
                       </td>
@@ -495,7 +525,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                             <div className="font-mono-tabular font-medium text-slate-800 dark:text-slate-200">
                               {jam}
                             </div>
-                            <div className="font-mono-tabular text-[10px] text-slate-400">
+                            <div className="font-mono-tabular text-[10px] text-slate-500 dark:text-slate-400">
                               {tgl}
                             </div>
                           </td>
@@ -520,7 +550,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             </div>
 
             {/* Table Footer Actions */}
-            <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">
+            <div className="flex shrink-0 items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">
               <span className="font-mono-tabular">
                 Menampilkan {Math.min(filteredRecords.length, 150)} dari {filteredRecords.length}
               </span>
@@ -666,7 +696,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                         <div className="truncate font-medium text-slate-800 dark:text-slate-200">
                           {spot.location_name || spot.node_code || 'Titik Pantau'}
                         </div>
-                        <div className="font-mono-tabular text-[10.5px] text-slate-400">
+                        <div className="font-mono-tabular text-[10.5px] text-slate-500 dark:text-slate-400">
                           {(spot.created_at || '').slice(0, 10)} · {spot.timestamp_wib}
                         </div>
                       </div>
@@ -703,7 +733,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                         <div className="truncate font-medium text-slate-800 dark:text-slate-200">
                           {spot.location_name || spot.node_code || 'Titik Pantau'}
                         </div>
-                        <div className="font-mono-tabular text-[10.5px] text-slate-400">
+                        <div className="font-mono-tabular text-[10.5px] text-slate-500 dark:text-slate-400">
                           {(spot.created_at || '').slice(0, 10)} · {spot.timestamp_wib}
                         </div>
                       </div>
@@ -725,7 +755,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
       </div>
 
       {/* Bottom Action Bar */}
-      <div className="grid grid-cols-2 gap-2 sm:gap-2.5 border-t border-sky-100/90 px-4 py-2.5 sm:px-5 sm:py-3.5 dark:border-slate-800/90">
+      <div className="grid shrink-0 grid-cols-2 gap-2 sm:gap-2.5 border-t border-sky-100/90 px-4 py-2.5 sm:px-5 sm:py-3.5 dark:border-slate-800/90">
         <button
           type="button"
           onClick={onRefresh}

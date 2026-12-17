@@ -89,9 +89,9 @@ export const TopControlBar: React.FC<TopControlBarProps> = ({
           onChange={(e) => onSessionChange(e.target.value as SessionFilter)}
           className="h-7 sm:h-8 min-w-0 max-w-[138px] sm:max-w-none truncate rounded-full border border-sky-200/90 bg-sky-50/85 px-2.5 sm:px-3 text-[11px] sm:text-xs font-semibold text-sky-800 outline-none transition-colors hover:bg-sky-100/80 focus-visible:ring-2 focus-visible:ring-sky-500 dark:border-slate-700 dark:bg-slate-800/80 dark:text-sky-200 dark:hover:bg-slate-800"
         >
-          <option value="ALL">Semua Riwayat</option>
-          <option value="PAGI">Sesi Pagi (05–11)</option>
-          <option value="SORE">Sesi Sore (15–21)</option>
+          <option value="ALL">Semua</option>
+          <option value="PAGI">Sesi Pagi</option>
+          <option value="SORE">Sesi Sore</option>
         </select>
 
         {/* Layer Popover Trigger */}

@@ -14,8 +14,8 @@
 // MODE KERJA
 // ------------------------------------------------------------
 #define MODE_KALIBRASI 0   // 1 = hanya baca + hitung usulan baseline, TIDAK kirim ke Supabase
+                           // 0 = mode normal (kirim data ke Supabase)
 #define PAKAI_ANTREAN  1   // 1 = data yang gagal terkirim ditahan di RAM lalu dikirim ulang
-                           //     (waktu rekam dikirim dari GPS sebagai created_at)
                            // 0 = data yang gagal terkirim dibuang
 
 // ------------------------------------------------------------
@@ -26,7 +26,7 @@
 #define GPS_BAUD 9600
 
 #define PIN_LED  32   // Pin 3 GP2Y (aktif LOW)
-#define PIN_VO   34   // Pin 5 GP2Y (analog)
+#define PIN_VO   34   // Pin 5 GP2Y (analog) -> UBAH KE 35 jika kabel Vo di D35
 
 #define DHTPIN   4
 #define DHTTYPE  DHT22
@@ -34,7 +34,7 @@
 // ------------------------------------------------------------
 // KALIBRASI SENSOR (WAJIB disesuaikan dengan rangkaianmu)
 // ------------------------------------------------------------
-const float VOC_BASELINE    = 0.57f;   // GANTI: median Vo di udara bersih (hasil MODE_KALIBRASI)
+const float VOC_BASELINE = 1.441f;   // GANTI nanti dengan median Vo hasil MODE_KALIBRASI
 const float VOLTAGE_DIVIDER = 1.0f;    // GANTI ke 1.5f kalau jalur Vo memakai pembagi 10k + 20k
 const float SENSITIVITY     = 0.005f;  // 0.5 V per 100 ug/m3 (datasheet)
 
@@ -42,7 +42,7 @@ const int samplingTime = 280;          // us
 const int deltaTime    = 40;           // us
 const int sleepTime    = 9680;         // us
 
-const unsigned long WARMUP_MS      = 120000UL; // 2 menit (untuk uji di meja boleh dipendekkan)
+const unsigned long WARMUP_MS      = 120000UL; // 2 menit (untuk uji di meja boleh ubah ke 15000UL)
 const unsigned long CYCLE_MS       = 5000UL;   // satu pembacaan tiap 5 detik
 
 // ------------------------------------------------------------
@@ -153,7 +153,6 @@ void bacaDHT() {
   float h = dht.readHumidity();
   float t = dht.readTemperature();
   if (isnan(h) || isnan(t)) {
-    // pakai nilai valid terakhir; kalau belum pernah ada, kirim 0 (ditandai tidak valid di analisis)
     humidity    = dhtPernahOk ? lastGoodHum  : 0.0f;
     temperature = dhtPernahOk ? lastGoodTemp : 0.0f;
   } else {
@@ -167,7 +166,7 @@ void bacaDHT() {
 // ANTREAN & PENGIRIMAN
 // ------------------------------------------------------------
 void masukAntrean(double lat, double lng, int sat, float temp, float hum, float vo, float pm) {
-  if (qCount >= ANTREAN_MAX) {              // penuh: buang yang paling lama
+  if (qCount >= ANTREAN_MAX) {
     qHead = (qHead + 1) % ANTREAN_MAX;
     qCount--;
   }
@@ -182,7 +181,6 @@ void masukAntrean(double lat, double lng, int sat, float temp, float hum, float 
   qCount++;
 }
 
-// Kirim satu rekaman dari antrean. Mengembalikan kode HTTP (<=0 = gagal koneksi).
 int kirimIndeks(int i) {
   HTTPClient http;
   http.begin(SUPABASE_URL);
@@ -208,7 +206,6 @@ int kirimIndeks(int i) {
   return code;
 }
 
-// Kirim sebanyak mungkin (maks maksKirim, maks 4 detik). Berhenti saat gagal koneksi.
 void kirimAntrean(int maksKirim) {
   unsigned long mulai = millis();
   int terkirim = 0;
@@ -219,20 +216,19 @@ void kirimAntrean(int maksKirim) {
       cloudStatus = "OK";
       Serial.println(" -> [Cloud Push OK]");
     } else if (code >= 400 && code < 500) {
-      // ditolak server (payload/kebijakan): buang agar antrean tidak macet
       cloudStatus = "E" + String(code);
       Serial.printf(" -> [Ditolak server: %d, rekaman dibuang]\n", code);
     } else {
       cloudStatus = "E" + String(code);
       Serial.printf(" -> [Cloud Push Fail: %d]\n", code);
-      break;                                // jaringan bermasalah: coba lagi siklus berikutnya
+      break;
     }
     qHead = (qHead + 1) % ANTREAN_MAX;
     qCount--;
     terkirim++;
   }
 #if !PAKAI_ANTREAN
-  qHead = 0; qCount = 0;                    // tanpa antrean: buang yang gagal
+  qHead = 0; qCount = 0;
 #else
   if (qCount > 0) cloudStatus = "Q" + String(qCount);
 #endif
@@ -250,7 +246,7 @@ void setup() {
   Serial.println("*** MODE KALIBRASI: data TIDAK dikirim ***");
 #endif
 
-  Serial2.setRxBufferSize(2048);            // harus sebelum begin()
+  Serial2.setRxBufferSize(2048);
   Serial2.begin(GPS_BAUD, SERIAL_8N1, GPS_RX, GPS_TX);
   dht.begin();
 
@@ -274,12 +270,10 @@ void setup() {
 // LOOP
 // ------------------------------------------------------------
 void loop() {
-  // 1. Baca aliran GPS terus-menerus
   while (Serial2.available() > 0) {
     gps.encode(Serial2.read());
   }
 
-  // 1b. Pantau WiFi
   static bool wasConnected = false;
   static unsigned long lastWifiRetry = 0;
   bool nowConnected = (WiFi.status() == WL_CONNECTED);
@@ -300,7 +294,6 @@ void loop() {
     WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
   }
 
-  // 2. Siklus utama
   static unsigned long lastCycle = 0;
   static bool displayToggle = false;
   static int toggleCounter = 0;
@@ -308,7 +301,7 @@ void loop() {
   if (millis() - lastCycle < CYCLE_MS) return;
   lastCycle = millis();
 
-  delay(50);                                 // tenangkan jalur analog
+  delay(50);
 
   float avgMv = bacaMilliVoltRata();
   bool sensorOk = (avgMv >= MV_MIN_VALID && avgMv <= MV_MAX_VALID);
@@ -326,7 +319,6 @@ void loop() {
   bool fixOk = gpsOk();
   int  sat = gps.satellites.isValid() ? (int)gps.satellites.value() : 0;
 
-  // 2b. Log serial
   if (gps.location.isValid()) {
     Serial.printf("Vo:%.3f PM:%.1f T:%.1f H:%.0f Sat:%d HDOP:%.1f Lat:%.6f Lng:%.6f %s%s%s\n",
                   calcVoltage, dustDensity, temperature, humidity, sat,
@@ -342,7 +334,6 @@ void loop() {
                   isWarmingUp ? "[WARMUP]" : "");
   }
 
-  // 2c. Mode kalibrasi: usulan baseline dari median Vo
 #if MODE_KALIBRASI
   if (!isWarmingUp && sensorOk) {
     riwayatVo[idxRiwayat] = calcVoltage;
@@ -359,7 +350,6 @@ void loop() {
   }
 #endif
 
-  // 3. LCD
   char l1[32], l2[32];
   if (isWarmingUp) {
     int sisa = (int)((WARMUP_MS - millis()) / 1000UL) + 1;
@@ -388,7 +378,6 @@ void loop() {
   }
   tampilLCD(l1, l2);
 
-  // 4. Simpan ke antrean lalu kirim
 #if !MODE_KALIBRASI
   if (isWarmingUp) {
     Serial.println(" -> [Tidak dikirim] Sensor masih warmup");
